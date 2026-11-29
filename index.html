@@ -1,0 +1,136 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Drumszai — статистика</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--text:#eef0f4;--muted:#9aa3b2;--line:#262a33;--accent:#ff2d55}
+@media (prefers-color-scheme: light){:root{--bg:#f4f5f8;--card:#fff;--text:#14161b;--muted:#5d6675;--line:#e3e6ec}}
+*{box-sizing:border-box}body{margin:0;background:var(--tg-theme-bg-color,var(--bg));color:var(--tg-theme-text-color,var(--text));
+font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 16px 4px}.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#rf{border:1px solid var(--line);background:var(--card);color:inherit;border-radius:18px;padding:7px 13px;font:inherit;white-space:nowrap;cursor:pointer}
+#rf:disabled{opacity:.6;cursor:default}h1{font-size:20px;margin:0}.sub{color:var(--muted);font-size:13px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 16px;position:sticky;top:0;background:inherit;z-index:2;scrollbar-width:none}
+nav button{border:1px solid var(--line);background:var(--card);color:inherit;border-radius:18px;padding:7px 13px;font:inherit;white-space:nowrap;cursor:pointer}
+nav button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+main{padding:0 16px 32px;max-width:900px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.k{color:var(--muted);font-size:12px}.v{font-size:22px;font-weight:700;margin-top:2px}.d{font-size:12px;margin-top:2px}
+.up{color:#34c759}.down{color:#ff453a}.zero{color:var(--muted)}
+h2{font-size:16px;margin:18px 0 8px}.chart{height:240px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
+.row .t{min-width:0}.row .t a{color:inherit;font-weight:600;text-decoration:none;border-bottom:1px dashed var(--muted)}
+.row .m{color:var(--muted);font-size:12px;text-align:right;white-space:nowrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.cm .who{font-weight:600}.cm .own{color:var(--accent)}.cm p{margin:4px 0 0;word-wrap:break-word}
+.pill{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:1px 7px;margin-left:6px}
+.err{color:#ff9f0a;font-size:12px;margin-top:6px}
+.logo{display:inline-block;width:15px;height:15px;vertical-align:-2px;background:var(--c);-webkit-mask:var(--u) center/contain no-repeat;mask:var(--u) center/contain no-repeat}
+nav button .logo{margin-right:3px}nav button.on .logo{background:#fff}
+</style></head><body>
+<header><div class="top"><h1>🥁 Drumszai — статистика</h1><button id="rf" hidden>🔄 Обновить</button></div><div class="sub" id="upd"></div></header>
+<nav id="tabs"></nav><main id="main"></main>
+<script>
+(async () => {
+const D = await (async () => {
+  const b64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+  try {
+    const k = new URLSearchParams(location.search).get("k");
+    const blob = b64((await (await fetch("data.txt?t=" + Date.now(), {cache: "no-store"})).text()).trim());
+    const key = await crypto.subtle.importKey("raw", b64(k), "AES-GCM", false, ["decrypt"]);
+    const pt = await crypto.subtle.decrypt({name: "AES-GCM", iv: blob.slice(0, 12)}, key, blob.slice(12));
+    return JSON.parse(new TextDecoder().decode(pt));
+  } catch (e) {
+    document.getElementById("upd").textContent = "не удалось загрузить данные — откройте приложение кнопкой в боте";
+    throw e;
+  }
+})();
+const tg = window.Telegram && Telegram.WebApp; if (tg) { tg.ready(); tg.expand(); }
+const P = D.platforms, ORDER = ["youtube","instagram","tiktok","facebook","telegram","twitch"];
+const LOGO = {youtube:"youtube",instagram:"instagram",tiktok:"tiktok",facebook:"facebook",telegram:"telegram",twitch:"twitch"};
+const ICON = new Proxy({}, {get:(_, p) => LOGO[p] ? `<i class="logo" style="--c:${(P[p]||{}).color||"#888"};--u:url(https://cdn.jsdelivr.net/npm/simple-icons@11.15.0/icons/${LOGO[p]}.svg)"></i>` : ""});
+const fmt = v => v==null ? "—" : Number(v).toLocaleString("ru-RU");
+const sgn = v => v==null ? "" : (v>0?"+":"") + fmt(v);
+const cls = v => v==null||v===0 ? "zero" : v>0 ? "up" : "down";
+const when = ts => { if(!ts) return ""; const s=new Date(ts*1000 + D.tz_offset_min*60000).toISOString();
+  return s.slice(8,10)+"."+s.slice(5,7)+" "+s.slice(11,16); };
+const esc = s => String(s??"").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const link = (u, t) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t);
+document.addEventListener("click", e => { const a=e.target.closest("a"); if (a && tg) { e.preventDefault(); tg.openLink(a.href); } });
+document.getElementById("upd").textContent = "обновлено " + when(D.now) + " (Иркутск)";
+const RF = document.getElementById("rf"), BASE = location.pathname.replace(/[/]$/, "");
+if (D.can_refresh) RF.hidden = false;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+RF.addEventListener("click", async () => {
+  if (D.can_refresh === "reload") { RF.disabled = true; RF.textContent = "⏳ Загружаю…"; location.reload(); return; }  // копия на Pages: сервер сам выкладывает свежее
+  RF.disabled = true; RF.textContent = "⏳ Собираю…"; const upd = document.getElementById("upd");
+  upd.textContent = "собираю свежие цифры со всех площадок, это до минуты…";
+  try {
+    const st = await (await fetch(BASE + "/refresh", {method:"POST"})).json();
+    if (st.state !== "fresh") for (let i = 0; i < 60; i++) {  // до 2 минут
+      await pause(2000);
+      const s = await (await fetch(BASE + "/status", {cache:"no-store"})).json();
+      if (!s.running) break;
+    }
+    location.reload();
+  } catch (e) { RF.disabled = false; RF.textContent = "🔄 Обновить"; upd.textContent = "не получилось обновить — попробуйте ещё раз"; }
+});
+let charts = [];
+function card(k, v, d, sub){ return `<div class="card"><div class="k">${k}</div><div class="v">${fmt(v)}</div>`+
+  (d!==undefined ? `<div class="d ${cls(d)}">${d==null?"нет данных за сутки":sgn(d)+" за сутки"}</div>` : "") + (sub?`<div class="d zero">${sub}</div>`:"") + `</div>`; }
+function postsList(ps){ if(!ps.length) return `<div class="card k">Публикаций с данными пока нет.</div>`;
+  return `<div class="card">` + ps.map(p => `<div class="row"><div class="t">${p.clip?`<span class="pill">№${esc(p.clip)}</span> `:""}${link(p.url,p.title)}
+  <div class="k">${when(p.at)}</div></div><div class="m">👁 ${fmt(p.views)} ${p.d_views?`<span class="${cls(p.d_views)}">(${sgn(p.d_views)})</span>`:""}<br>♥ ${fmt(p.likes)} · 💬 ${fmt(p.comments)}${p.shares!=null?" · ↗ "+fmt(p.shares):""}</div></div>`).join("") + `</div>`; }
+function commentsList(cs){ if(!cs.length) return `<div class="card k">Комментариев пока нет.</div>`;
+  return `<div class="card cm">` + cs.map(c => `<div class="row"><div class="t">${ICON[c.platform]||""} ${link(c.url, (c.clip?"№"+c.clip+" ":"")+c.post)}
+  <span class="k"> · ${when(c.at)}</span><p><span class="who ${c.own?"own":""}">${esc(c.author||"аноним")}${c.own?" (вы)":""}</span>: ${esc(c.text)||"<i class='k'>без текста</i>"}</p></div></div>`).join("") + `</div>`; }
+function lineChart(id, sets){ const el=document.getElementById(id); if(!el||!window.Chart) return;
+  charts.push(new Chart(el, {type:"line", data:{datasets:sets.map(s=>({label:s.label,data:s.data.map(([x,y])=>({x,y})),borderColor:s.color,backgroundColor:s.color,
+  pointRadius:0,tension:.25,borderWidth:2}))}, options:{maintainAspectRatio:false,interaction:{mode:"nearest",intersect:false},
+  scales:{x:{type:"linear",ticks:{callback:v=>when(v/1000).slice(0,8)+"ч",maxTicksLimit:5,color:"#8a93a3"},grid:{display:false}},
+  y:{ticks:{color:"#8a93a3",precision:0},grid:{color:"rgba(140,150,170,.15)"}}},plugins:{legend:{labels:{color:"#8a93a3",boxWidth:10}},
+  tooltip:{callbacks:{title:i=>when(i[0].parsed.x/1000)}}}}})); }
+function overview(){
+  let h = `<h2>👥 Подписчики</h2><div class="grid">` + ORDER.filter(p=>P[p].followers!=null).map(p => card(ICON[p]+" "+P[p].name, P[p].followers, P[p].d_day,
+     P[p].d_week!=null?sgn(P[p].d_week)+" за неделю":"")).join("") + `</div>`;
+  const VP = ORDER.filter(p=>p!=="telegram");  // просмотры постов канала — не просмотры роликов, в общую сумму не идут
+  const tv = VP.reduce((a,p)=>a+((P[p].eng||{}).views||0),0), dv = VP.reduce((a,p)=>a+((P[p].eng||{}).d_views||0),0);
+  const tl = VP.reduce((a,p)=>a+((P[p].eng||{}).likes||0),0), dl = VP.reduce((a,p)=>a+((P[p].eng||{}).d_likes||0),0);
+  const tc = VP.reduce((a,p)=>a+((P[p].eng||{}).comments||0),0), dc = VP.reduce((a,p)=>a+((P[p].eng||{}).d_comments||0),0);
+  const np = VP.filter(p=>p!=="twitch"&&P[p].n_posts).map(p=>ICON[p]+" "+P[p].n_posts).join(" · ");
+  h += `<h2>🎬 Ролики: Shorts, Reels, TikTok</h2><div class="grid">${card("🎞 Роликов",D.n_clips,undefined,np)}${card("👁 Просмотры",tv,dv)}${card("♥ Лайки",tl,dl)}${card("💬 Комментарии",tc,dc)}</div>`;
+  const VS = Object.keys(D.views_series||{});
+  if (VS.length) h += `<h2>👁 Просмотры роликов за 3 суток</h2><div class="card chart"><canvas id="c_views"></canvas></div>`;
+  h += `<h2>Подписчики за 30 дней</h2><div class="card chart"><canvas id="c_all"></canvas></div>`;
+  h += `<h2>Топ роликов</h2><div class="card">` + (D.top.length ? D.top.map(t => `<div class="row"><div class="t"><b>${esc(t.label)}</b><div class="k">`+
+     Object.entries(t.by).map(([p,v]) => `${ICON[p]||""} ${t.links&&t.links[p]?link(t.links[p],fmt(v)):fmt(v)}`).join(" · ") +
+     `</div></div><div class="m">👁 ${fmt(t.views)}<br>♥ ${fmt(t.likes)}</div></div>`).join("") : `<div class="k">Пока нет.</div>`) + `</div>`;
+  h += `<h2>Свежие комментарии</h2>` + commentsList(D.comments.slice(0,10));
+  if (D.errors.length) h += `<div class="err">` + D.errors.map(esc).join("<br>") + `</div>`;
+  return [h, () => { lineChart("c_all", ORDER.filter(p=>P[p].series.length>1).map(p=>({label:P[p].name,data:P[p].series,color:P[p].color})));
+    if (VS.length) lineChart("c_views", VS.map(p=>({label:P[p].name,data:D.views_series[p],color:P[p].color}))); }];
+}
+function platform(p){ const x=P[p], e=x.eng;
+  let h = `<div class="grid">${card("👥 Подписчики",x.followers,x.d_day, x.d_week!=null?sgn(x.d_week)+" за неделю":"")}` +
+    (e ? card(p==="telegram"?"📝 Постов":"🎞 Роликов",x.n_posts)+card("👁 Просмотры",e.views,e.d_views)+(p!=="telegram"?card("♥ Лайки",e.likes,e.d_likes)+card("💬 Комментарии",e.comments,e.d_comments):"") : "") + `</div>`;
+  if (x.series.length>1) h += `<h2>Подписчики за 30 дней</h2><div class="card chart"><canvas id="c_p"></canvas></div>`;
+  if (p==="twitch") { h += `<h2>Эфиры</h2><div class="card">` + (D.streams.length ? D.streams.map(s=>`<div class="row"><div class="t"><b>${esc(s.title||"эфир")}</b>${s.live?` <span class="pill">🔴 в эфире</span>`:""}
+     <div class="k">${when(s.at)} · ${Math.floor(s.minutes/60)} ч ${s.minutes%60} мин</div></div><div class="m">пик ${fmt(s.peak)} · ср. ${fmt(s.avg)}<br>+${fmt(s.new)} фолловеров</div></div>`).join("")
+     : `<div class="k">Эфиры, застанные вживую, появятся после следующего стрима.</div>`) + `</div>`; }
+  h += `<h2>${p==="twitch"?"Записи эфиров":p==="telegram"?"Посты":"Ролики"}</h2>` + postsList(x.posts);
+  const cs = D.comments.filter(c=>c.platform===p); if (cs.length) h += `<h2>Комментарии</h2>` + commentsList(cs);
+  return [h, () => lineChart("c_p", [{label:x.name,data:x.series,color:x.color}])];
+}
+const TABS = [["all","Обзор"]].concat(ORDER.map(p=>[p, ICON[p]+" "+P[p].name]));
+function show(id){ charts.forEach(c=>c.destroy()); charts=[];
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on", b.dataset.id===id));
+  const [h, after] = id==="all" ? overview() : platform(id); document.getElementById("main").innerHTML = h; after();
+  try { localStorage.setItem("tab", id); } catch(e) {} }
+document.getElementById("tabs").innerHTML = TABS.map(([id,t])=>`<button data-id="${id}">${t}</button>`).join("");
+document.getElementById("tabs").addEventListener("click", e => { const b=e.target.closest("button"); if(b) show(b.dataset.id); });
+let start="all"; try { start = localStorage.getItem("tab") || "all"; } catch(e) {}
+show(TABS.some(t=>t[0]===start) ? start : "all");
+
+})();</script></body></html>
